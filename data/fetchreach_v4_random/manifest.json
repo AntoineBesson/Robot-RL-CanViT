@@ -1,0 +1,375 @@
+{
+  "format_version": 1,
+  "env_id": "FetchReach-v4",
+  "fps": 4.0,
+  "control_dt": 0.04,
+  "width": 224,
+  "height": 224,
+  "camera": {
+    "name": "fixed_threequarter",
+    "lookat": [
+      1.38,
+      0.78,
+      0.58
+    ],
+    "distance": 1.35,
+    "azimuth": -115.0,
+    "elevation": -25.0,
+    "width": 224,
+    "height": 224
+  },
+  "seed_base": 0,
+  "max_steps": 200,
+  "episodes": [
+    {
+      "file": "ep0000.npz",
+      "episode": 0,
+      "seed": 0,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0001.npz",
+      "episode": 1,
+      "seed": 1,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0002.npz",
+      "episode": 2,
+      "seed": 2,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0003.npz",
+      "episode": 3,
+      "seed": 3,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0004.npz",
+      "episode": 4,
+      "seed": 4,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0005.npz",
+      "episode": 5,
+      "seed": 5,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0006.npz",
+      "episode": 6,
+      "seed": 6,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0007.npz",
+      "episode": 7,
+      "seed": 7,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0008.npz",
+      "episode": 8,
+      "seed": 8,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0009.npz",
+      "episode": 9,
+      "seed": 9,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0010.npz",
+      "episode": 10,
+      "seed": 10,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0011.npz",
+      "episode": 11,
+      "seed": 11,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0012.npz",
+      "episode": 12,
+      "seed": 12,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0013.npz",
+      "episode": 13,
+      "seed": 13,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0014.npz",
+      "episode": 14,
+      "seed": 14,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0015.npz",
+      "episode": 15,
+      "seed": 15,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0016.npz",
+      "episode": 16,
+      "seed": 16,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0017.npz",
+      "episode": 17,
+      "seed": 17,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0018.npz",
+      "episode": 18,
+      "seed": 18,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0019.npz",
+      "episode": 19,
+      "seed": 19,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0020.npz",
+      "episode": 20,
+      "seed": 20,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0021.npz",
+      "episode": 21,
+      "seed": 21,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0022.npz",
+      "episode": 22,
+      "seed": 22,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0023.npz",
+      "episode": 23,
+      "seed": 23,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0024.npz",
+      "episode": 24,
+      "seed": 24,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0025.npz",
+      "episode": 25,
+      "seed": 25,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0026.npz",
+      "episode": 26,
+      "seed": 26,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0027.npz",
+      "episode": 27,
+      "seed": 27,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0028.npz",
+      "episode": 28,
+      "seed": 28,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0029.npz",
+      "episode": 29,
+      "seed": 29,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0030.npz",
+      "episode": 30,
+      "seed": 30,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0031.npz",
+      "episode": 31,
+      "seed": 31,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0032.npz",
+      "episode": 32,
+      "seed": 32,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0033.npz",
+      "episode": 33,
+      "seed": 33,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0034.npz",
+      "episode": 34,
+      "seed": 34,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0035.npz",
+      "episode": 35,
+      "seed": 35,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0036.npz",
+      "episode": 36,
+      "seed": 36,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0037.npz",
+      "episode": 37,
+      "seed": 37,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0038.npz",
+      "episode": 38,
+      "seed": 38,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0039.npz",
+      "episode": 39,
+      "seed": 39,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0040.npz",
+      "episode": 40,
+      "seed": 40,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0041.npz",
+      "episode": 41,
+      "seed": 41,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0042.npz",
+      "episode": 42,
+      "seed": 42,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0043.npz",
+      "episode": 43,
+      "seed": 43,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0044.npz",
+      "episode": 44,
+      "seed": 44,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0045.npz",
+      "episode": 45,
+      "seed": 45,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0046.npz",
+      "episode": 46,
+      "seed": 46,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0047.npz",
+      "episode": 47,
+      "seed": 47,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0048.npz",
+      "episode": 48,
+      "seed": 48,
+      "num_frames": 32,
+      "num_control_steps": 200
+    },
+    {
+      "file": "ep0049.npz",
+      "episode": 49,
+      "seed": 49,
+      "num_frames": 32,
+      "num_control_steps": 200
+    }
+  ]
+}

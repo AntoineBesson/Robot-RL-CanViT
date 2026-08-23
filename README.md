@@ -1,8 +1,25 @@
-# Robot-RL-CanViT — Step 1: PPO Baseline on FetchReach
+# Robot-RL-CanViT — Steps 1–4: PPO Baseline → Trajectory Data → CanViT → Multi-Glimpse
 
-Step 1 of the CanViT + RL project: a working PPO baseline on Gymnasium-Robotics'
-FetchReach task with standard state-based observations. No vision yet — camera
-RGB rendering, frozen CanViT latents, and glimpse cropping arrive in steps 2–5.
+CanViT + RL project on Gymnasium-Robotics' FetchReach task.
+
+- **Step 1** — a working PPO baseline with standard state-based observations.
+- **Step 2** — camera rendering plus a V-JEPA-2-AC-style trajectory recorder
+  (RGB frame + proprioceptive state + action, from **random-action** rollouts)
+  that produces an offline dataset for a **future** world-model training phase.
+  The data is collected here but nothing consumes it yet.
+
+- **Step 3** — load the **frozen** pretrained CanViT backbone, run it on the
+  recorded frames, and inspect its output latents (single frame + full episode +
+  a canvas visualization). Still no RL/training on latents yet.
+- **Step 4** — multi-glimpse accumulation: several genuine 128px crops per frame
+  fed through `forward_reduce` into one shared, richer canvas latent (fixed grid,
+  no learned gaze). Canvas resets per frame; temporal persistence is next.
+- **Step 4b** — content-aware glimpse placement: a cheap, non-learned heuristic
+  (project the recorded gripper position into the frame) biases glimpses onto the
+  gripper. Recovers gripper-region canvas detail over a full episode (+63% CoV,
+  29/32 frames) that the blind grid diluted.
+
+Temporal persistence, PPO-on-latents, and learned gaze arrive in the later steps below.
 
 ```
 FetchReach env (MuJoCo)          PPO (Stable-Baselines3)
@@ -22,7 +39,12 @@ Dict obs:                        MultiInputPolicy
 | `requirements.txt` | Pinned, mutually-compatible versions with rationale comments |
 | `checkpoints/` | Model `.zip` checkpoints + `vecnormalize_final.pkl` obs-norm stats |
 | `logs/` | TensorBoard event files, Monitor episode CSVs, eval results |
-| `outputs/` | Evaluation videos |
+| `fetch_camera.py` | **(step 2)** Fixed offscreen camera + env factory shared by the recording scripts |
+| `test_render.py` | **(step 2)** Render smoke test → sample PNGs to eyeball the camera framing |
+| `collect_trajectories.py` | **(step 2)** Random-action rollouts → per-episode `.npz` (frames/states/actions) |
+| `inspect_trajectories.py` | **(step 2)** Dataset sanity check: array alignment + reconstructed video |
+| `data/` | **(step 2)** Recorded trajectory dataset (`<name>/ep*.npz` + `manifest.json`) |
+| `outputs/` | Evaluation videos; step-2 render tests (`render_test/`) and inspection videos (`trajectory_inspect/`) |
 
 ## Setup (Windows-native)
 
@@ -119,6 +141,385 @@ Prints per-episode return/length/success plus summary stats; writes one
 `outputs/<model>_epNN_<success|fail>.mp4` per episode. Videos are rendered
 from the default side camera view.
 
+## Step 2 — Trajectory data collection (for a future world model)
+
+A separate, self-contained pipeline that does **not** touch the RL loop
+(`train_baseline.py` / `evaluate.py`). It renders the FetchReach scene from a
+fixed offscreen camera and records **random-action** rollouts in the
+V-JEPA-2-AC style — `(RGB frame, proprioceptive state, action)` per timestep,
+subsampled to a low fixed fps — to build an offline dataset for learning
+action-conditioned dynamics later. Random actions (not a trained policy) are
+deliberate: the goal is broad state-space coverage, not task demonstrations.
+Rendering uses `mujoco.Renderer` (bundled with the mujoco wheel — no new
+dependency, no WSL/Docker).
+
+**1. Verify the camera view** — saves start/mid/end PNGs to
+`outputs/render_test/`:
+
+```powershell
+python test_render.py
+```
+
+Eyeball the PNGs: the gripper, workspace, and red goal marker should stay in
+frame. The camera is a single tunable config — `DEFAULT_CAMERA_CONFIG` in
+`fetch_camera.py` (name, `lookat`, distance, azimuth, elevation, resolution) —
+so you can re-frame or re-resolution without touching the recorder.
+
+**2. Collect trajectories:**
+
+```powershell
+python collect_trajectories.py --episodes 3 --max-steps 100    # ~10 s smoke test
+python collect_trajectories.py                                 # default batch (below)
+```
+
+The default batch collects **50 episodes × 200 control steps → 1600 recorded
+frames, ~27 MB, in ~20 s** on this machine (RTX 2060). Progress prints per
+episode; a summary (episodes, timesteps, effective fps, disk size, wall time)
+prints at the end. All args are tunable:
+
+| Arg | Default | Meaning |
+|---|---|---|
+| `--episodes` | `50` | Episodes to collect |
+| `--max-steps` | `200` | Control steps/episode (~8 s; longer than the RL TimeLimit on purpose — world-model data wants longer temporal context) |
+| `--fps` | `4.0` | Recording rate (V-JEPA-2-AC used 4) |
+| `--out-dir` | `data/fetchreach_v4_random` | Output directory |
+| `--seed` | `0` | Base seed; episode _i_ uses `seed+i` for **both** env reset and its action stream → fully reproducible |
+| `--width` / `--height` | `224` | Frame resolution override |
+
+**3. Sanity-check the recording** — array alignment + a reconstructed video to
+`outputs/trajectory_inspect/`:
+
+```powershell
+python inspect_trajectories.py                # first episodes of the default dir
+python inspect_trajectories.py --index 7      # video + detail for episode 7
+```
+
+It asserts frames/states/actions/goals/timestamps all share one length,
+timestamps are monotonic at ~`fps`, and actions stay in `[-1, 1]`, prints
+shape/dtype per array, then writes `inspect_epNN.mp4` (and re-reads it to
+confirm the frame count) so you can eyeball that the frame order is coherent.
+
+### Data format
+
+One compressed `.npz` per episode plus a `manifest.json` index. `.npz` (over
+HDF5) adds no dependency and loads straight into a PyTorch `Dataset` via
+`np.load`; HDF5 would only pay off at multi-million-frame scale. Frames compress
+well (static background), keeping the default batch in the tens-of-MB range.
+Per file:
+
+| Key | Shape | Dtype | Contents |
+|---|---|---|---|
+| `frames` | `(T, H, W, 3)` | `uint8` | RGB from the fixed camera |
+| `states` | `(T, 10)` | `float32` | Fetch's proprioceptive `observation` (gripper pos/vel/…) |
+| `actions` | `(T, 4)` | `float32` | Action executed at that timestep |
+| `achieved_goals` / `desired_goals` | `(T, 3)` | `float32` | Gripper / goal xyz (extras for later conditioning) |
+| `timestamps` | `(T,)` | `float64` | Sim time (s) of each kept frame |
+
+plus scalar `fps`, `control_dt`, `env_id`, `seed`. `manifest.json` records the
+global config (env, fps, camera, seed) and a per-episode index.
+
+### Timing / action semantics (why it's faithful)
+
+MuJoCo physics steps at 500 Hz; the FetchReach control loop runs at 25 Hz
+(`control_dt = 0.04 s`, read from the env at runtime). Recording subsamples that
+control loop to the target fps with a **drift-free time accumulator** — keep a
+step when sim time crosses the next `1/fps` boundary, so 4 fps lands on a steady
+6–7 control-step cadence that averages exactly `4.00` fps. Actions use a
+**zero-order hold at the recording rate**: a fresh random action is sampled only
+at kept timesteps and held by the env until the next kept frame, so each stored
+`(frame_t, state_t, action_t)` is an *exact* transition label for
+`frame_t → frame_{t+1}` — no ambiguity about which of several sub-actions moved
+the robot between recorded frames. This mirrors V-JEPA-2-AC, where commands
+issue at video rate while the controller runs faster. (If `--fps` exceeds the
+control rate, the effective rate silently caps at the control frequency.)
+
+> **This dataset is not used yet.** It is collected infrastructure for a future
+> world-model (action-conditioned latent prediction) phase — no training code
+> consumes it in this step.
+
+## Step 3 — CanViT integration (load + inspect frozen backbone)
+
+Loads the **frozen** pretrained CanViT backbone, runs it on real recorded frames,
+and inspects what comes out. **No training / RL yet** — this step only verifies
+the model loads and understands its output shapes.
+
+CanViT ([arXiv 2603.22570](https://arxiv.org/abs/2603.22570),
+[m2b3/CanViT-PyTorch](https://github.com/m2b3/CanViT-PyTorch)) is an
+**active-vision** model, *not* a plain image encoder: it processes a scene through
+**glimpses** sampled at **viewpoints** and accumulates them into a recurrent,
+scene-wide latent **canvas**. One forward pass = one glimpse into that canvas
+state. It separates two streams — *thinking* (retinotopic, backbone-level) and
+*memory* (spatiotopic canvas). We use the documented single **full-scene glimpse**
+(the whole scene at low res in one look) as the per-frame encoding.
+
+**Exact checkpoint** (verified to load, no key-mismatch): `canvit/canvitb16-add-vpe-pretrain-g128px-s512px-in21k-dv3b16-2026-02-02`
+— 96.5M params, MIT, safetensors (~370 MB download, cached after first run),
+pretrained on ImageNet-21k by distilling DINOv3-ViT-B/16 features. Loaded via the
+package's own `CanViTForPretrainingHFHub.from_pretrained(...)` (**not** a generic
+HF `AutoModel`).
+
+### Install (only what steps 1–2 lacked)
+
+Prior steps already provide `torch==2.13.0+cu126` (CUDA works) and `numpy 2.5.2`.
+CanViT adds `torchvision`, `huggingface-hub`, `safetensors`, plus `matplotlib`
+for Part 3:
+
+```powershell
+pip install torchvision --index-url https://download.pytorch.org/whl/cu126   # match the cu126 torch build
+pip install "huggingface-hub>=1.3.2" "safetensors>=0.7.0" matplotlib
+pip install --no-deps "git+https://github.com/m2b3/CanViT-PyTorch.git"        # canvit-pytorch 0.1.10
+```
+
+> **Why `--no-deps` for canvit-pytorch:** it pins `numpy>=2.2,<2.4`, but steps 1–2
+> run on numpy 2.5.2. Installing normally would downgrade numpy project-wide and
+> risk the existing MuJoCo/SB3 stack. `--no-deps` keeps numpy 2.5.2; CanViT was
+> verified to import and run correctly against it (the `<2.4` cap is conservative).
+> All other required deps are installed explicitly above.
+
+### Preprocessing bridge — 224 → 512 (a place for silent bugs, flagged)
+
+Our recorded frames are **224×224×3 uint8**; CanViT's native scene resolution is
+**512×512**. Each frame is `Resize(512) → CenterCrop(512) → ToTensor →
+ImageNet-normalize` (mean `(0.485,0.456,0.406)`, std `(0.229,0.224,0.225)`) via the
+package's `preprocess(512)`. Because our frames are **square**, Resize upscales
+224→512 (bilinear) with **no crop and no aspect distortion** (CenterCrop is a no-op
+on an already-512 square). A single 128px full-scene glimpse is then sampled.
+
+### Verified output shapes (single frame, `B` = batch)
+
+| Component | Shape | Stream | What it is |
+|---|---|---|---|
+| `state.canvas` | `[B, 1040, 1024]` | memory | 16 canvas-registers + 32×32 spatial cells, `canvas_dim=1024` |
+| `get_spatial(canvas)` | `[B, 1024, 1024]` → `[B,32,32,1024]` | memory | the scene-wide canvas grid (registers dropped) |
+| `predict_teacher_scene(canvas)` | `[B, 1024, 768]` | memory | canvas linearly decoded to DINOv3-ViT-B/16 space |
+| `local_patches` | `[B, 64, 768]` | thinking | this glimpse's 8×8 patch tokens (128px @ patch16) |
+| `state.recurrent_cls` | `[B, 1, 768]` | thinking | global CLS, persists/recurs across glimpses |
+| `vpe` | `[B, 768]` | — | processed viewpoint-position encoding token |
+
+Config: patch 16, embed_dim 768, 12 blocks, canvas_dim 1024, 16 canvas registers,
+32×32 canvas grid. All tensors `float32`. Over a whole episode the stacked shapes
+are `[T, …]` (e.g. canvas grid `[T, 32, 32, 1024]`, `local_patches [T, 64, 768]`).
+
+### Timing (RTX 2060 Max-Q, 6 GB, this machine)
+
+Warm single-frame forward **~46 ms/frame** (cold first call ~800 ms — CUDA
+autotune; the scripts warm up before timing). Full 32-frame episode **~1.4 s
+(~43 ms/frame, ~23 frames/s)**; a whole episode batches in **<2 GB** VRAM.
+
+### Run it
+
+```powershell
+python load_canvit.py                      # Part 1 (one frame, labelled outputs + timing) + Part 2 (full episode throughput)
+python load_canvit.py --skip-episode       # Part 1 only
+python load_canvit.py --episode-index 7 --frame-index 3
+python visualize_canvit.py                 # Part 3: 32x32 canvas magnitude heatmap overlaid on the frame -> outputs/canvit/
+```
+
+**Part 3 sanity check:** the canvas *is* spatially structured, so we plot per-cell
+feature magnitude (L2 over 1024 channels) as a 32×32 heatmap over the frame. It
+lights up on the **arm** and the **block/manipuland** and stays dark on the flat
+green background — confirming CanViT reacts to scene content, not noise. (Magnitude
+is a rough salience proxy, **not** attention weights — labelled as such.)
+
+| Path | Purpose |
+|---|---|
+| `load_canvit.py` | **(step 3)** Load frozen CanViT; Part 1 single-frame smoke test + Part 2 full-episode batch/throughput; reusable loader/preprocess/encode helpers |
+| `visualize_canvit.py` | **(step 3)** Part 3 visual sanity check — canvas magnitude heatmap over a frame |
+| `outputs/canvit/` | **(step 3)** Saved canvas visualizations |
+
+### Windows notes (step 3)
+
+- **HF cache symlink warning:** without Developer Mode, `huggingface_hub` can't use
+  symlinks and prints a warning — harmless, caching still works. The scripts set
+  `HF_HUB_DISABLE_SYMLINKS_WARNING=1` to quiet it.
+- **First run downloads** the checkpoint to `~/.cache/huggingface`; later runs load
+  from cache in ~3 s.
+
+## Step 4 — multi-glimpse canvas accumulation
+
+Step 3 encoded each frame with **one full-scene glimpse** (the whole 512px scene
+squashed into a 128px glimpse — detail lost). This step uses CanViT the way it is
+meant to be used: several genuine **128px crops** at different locations, fed
+through the package's `forward_reduce` so they **accumulate into one shared canvas
+per frame** → a richer latent. **Still no RL / learned gaze** — glimpse locations
+are a fixed grid so we validate the accumulation mechanism itself.
+
+**The canvas resets between frames** here. Temporal persistence across frames is
+explicitly the **next step**, not this one — but the seam is already in place (see
+below), so adding it is a one-line change.
+
+### The real multi-glimpse API (verified in `canvit_pytorch/model/base/impl.py`)
+
+```python
+acc, final_state = model.forward_reduce(
+    image=scene,                 # [B, 3, 512, 512] full scene
+    viewpoints=[Viewpoint, ...], # a PRE-SPECIFIED list of crop viewpoints (we drive locations)
+    glimpse_size_px=128, canvas_grid_size=32,
+    init_fn=..., step_fn=...,     # fold callbacks over each glimpse's output
+    state=None,                  # None -> blank canvas; pass a prior state -> it persists
+)
+# final_state.canvas : [B, 1040, 1024]  (16 registers + 32x32 spatial), the accumulated canvas
+```
+
+We supply the **list of viewpoints** (fixed grid — no adaptive/learned selection
+needed); `forward_reduce` drives the loop internally: for each viewpoint it crops a
+128px glimpse from the scene, runs `forward`, and threads the updated canvas state
+into the next glimpse. So the fixed-grid approach maps cleanly onto the real API —
+no misrepresentation of how the model works.
+
+### Glimpse grid strategy (Part 1)
+
+A configurable **N×N grid** (`--grid`, default **3×3 = 9 glimpses**). Using CanViT's
+own coordinate transform (`canvas_pos = center + scale·retinotopic`), cell centers
+on the `grid_coords` lattice with `scale = 1/N` tile `[-1,1]²` **edge-to-edge — full
+coverage, no gaps, no overlap**. Each glimpse then sees ~`1/N` of each axis (3×3 →
+**11% of scene area**, well within CanViT's trained 0.25–100% viewpoint range) at
+close to native glimpse resolution (a ~171px region resampled to 128px), instead of
+the whole 512px scene downsampled once. `N` is a CLI arg, not hardcoded.
+
+### Single-glimpse (Step 3) vs multi-glimpse (Step 4), same frame
+
+| Metric (32×32 canvas cell-magnitude map) | single | multi 3×3 | ratio |
+|---|--:|--:|--:|
+| magnitude mean (grows with #writes — *not* evidence of richness) | 6386 | 53858 | 8.4× |
+| **coeff. of variation** (std/mean, global spatial structure) | **0.070** | **0.138** | **1.97×** |
+| adjacent-cell variation (local, normalized) | 0.041 | 0.037 | 0.89× |
+| coverage — fraction of cells written | 1.00 | 1.00 | — |
+
+**Honest read:** "more cells populated" is *not* the difference — a full-scene
+glimpse (scale=1) already writes **all** 1024 cells (coverage 1.00 both). The gain
+is **global spatial structure / figure-ground contrast** (coefficient of variation
+~**2×**): the object and arm pop against a suppressed background, visible in the
+comparison figure. Local adjacent-cell variation is roughly flat. Raw magnitude
+grows ~8× simply because 9 additive writes accumulate — flagged, not counted as
+"richer."
+
+### Timing (RTX 2060 Max-Q; matters once this runs in a training loop)
+
+| | single glimpse | multi 3×3 (9 glimpses) |
+|---|--:|--:|
+| per frame (warm) | ~47 ms | **~417 ms** (8.8×, ≈9 sequential forwards) |
+| full 32-frame episode (batched, chunk 8) | ~1.4 s | **~9.9 s → ~311 ms/frame (~3.2 fps)** |
+
+Multi-glimpse costs ≈ N² × the single-glimpse forward. At ~3 fps for 3×3 this is a
+real throughput consideration for a future training loop (fewer/larger glimpses, or
+caching frozen latents offline, are the obvious levers).
+
+### Temporal-persistence seam (next step, isolated on purpose)
+
+Canvas-reset lives in **exactly one place**: the `start_state` argument of
+`accumulate_canvas(...)` in [multiglimpse_canvit.py](multiglimpse_canvit.py).
+`start_state=None` → blank canvas per frame (this step). Passing the previous
+frame's `final_state` → the canvas carries across frames. Verified that threading a
+prior state works. **Temporal persistence across frames is NOT implemented yet** —
+it is the next step, and it is this one argument, nowhere else.
+
+### Run it
+
+```powershell
+python multiglimpse_canvit.py                    # Part 2 (compare) + 3 (viz) + 4 (full episode)
+python multiglimpse_canvit.py --grid 2           # 2x2 grid instead of 3x3
+python multiglimpse_canvit.py --skip-episode --skip-visualize   # quick Part 2 only
+```
+
+| Path | Purpose |
+|---|---|
+| `multiglimpse_canvit.py` | **(step 4)** Fixed-grid multi-glimpse accumulation via `forward_reduce`; single-vs-multi comparison, visualization, full-episode throughput. Canvas-reset seam (`start_state`) isolated for step 5. |
+| `outputs/canvit/multiglimpse_*.png` | **(step 4)** Crop-locations + single-vs-multi canvas comparison figures |
+
+## Step 4b — content-aware glimpse placement
+
+Visual inspection of Step 4 showed a real problem the global metrics hid: the
+blind 3x3 grid spreads glimpses evenly, **diluting detail on the small gripper**
+(often split across crop boundaries) while over-covering the big white block.
+This step tests whether a **cheap, non-learned, content-aware** placement recovers
+gripper detail — before investing in a learned gaze policy (still a later step).
+Canvas still resets per frame (Step 4's `accumulate_canvas` seam, unchanged).
+
+### The heuristic (Part 0): state-informed gripper projection
+
+Each recorded frame stores the gripper's 3D world position (`achieved_goals`,
+verified identical to the `robot0:grip` site) and the camera is fixed
+(fetch_camera.py). **Projecting the known gripper position into the 2D frame**
+gives an exact, cheap, per-frame point on the end-effector — the thing whose
+detail we want back. Implemented standalone in
+[glimpse_salience.py](glimpse_salience.py) (no CanViT); the projection frame is
+pulled live from MuJoCo's actual GL camera, so it can't silently go stale if the
+camera config is retuned. **Validated**: the projected gripper lands on the
+end-effector to within a few px whenever it is in-frame.
+
+Alternatives considered and rejected: **motion frame-diff** highlights the *whole*
+arm (shoulder/elbow move most under random actions), not the gripper, and needs a
+prior frame (first-frame edge case); **edge/colour saliency** over-weights the big
+white block — the exact failure we're fixing. Note the **rendered red marker is a
+red herring**: the recorder never runs the goal-repositioning callback, so the red
+dot sits at `target0`'s default position, *not* the episode's real goal — it is not
+a usable goal cue (the gripper, by contrast, is exact).
+
+### Placement (Part 1)
+
+Total glimpse count matched to Step 4's **9** (apples-to-apples compute — each
+glimpse is 128px regardless of scale). Split, all CLI-configurable:
+- **coverage** (`--coverage`, default 4): a coarse 2x2 @ scale 0.5 to keep global context.
+- **focus** (remaining 5): a tight, small-scale (`--focus-scale`, default 0.18 →
+  high zoom) cluster centered on the projected gripper, tiling its neighborhood.
+
+### Three-way comparison (Part 2 / Part 3): the honest result
+
+Gripper-region metric = coefficient of variation (structure/detail) of the canvas
+magnitude in a 7x7 window of cells around the projected gripper.
+
+| | single (S3) | fixed 3x3 (S4) | content-aware (S4b) |
+|---|--:|--:|--:|
+| **frame 0** (gripper *centered*) grip-region CoV | 0.063 | **0.082** | 0.079 (−4%) |
+| **frame 12** (gripper *off-centre*) grip-region CoV | 0.056 | 0.040 | **0.104 (+160%)** |
+| **episode-average** grip-region CoV (32 frames) | — | 0.046 | **0.074 (+63%)** |
+| episode-average grip-region magnitude | — | 51190 | 44697 (0.87×) |
+| global CoV (frame 0) | 0.070 | 0.138 | 0.203 |
+
+**Verdict — it works, but with an important caveat.** Across a full episode,
+content-aware placement **recovers gripper-region structure: +63% CoV, winning on
+29/32 frames**. The gripper-region zoom panels (col 4 of the figure) show it
+directly — a bright, structured gripper feature where the fixed grid is dark/flat.
+
+The caveat is *why one frame isn't enough*: on **frame 0 the gripper sits dead
+centre**, exactly where the 3x3 grid already has a glimpse, so content-aware ties
+(−4%) — the single frame Step 4 happened to visualize is the one case with nothing
+to gain. The win appears (and grows, +160% on frame 12) as the gripper moves
+**off-centre**, where the blind grid wastes glimpses on empty corners. The
+episode aggregate is the trustworthy verdict, not any single frame.
+
+Honesty notes: gripper-region **magnitude is slightly *lower*** for content-aware
+(0.87×) — it trades raw bulk (fewer, smaller writes land there than the fixed
+grid's big central glimpse) for **structure**, which is what "detail" should mean;
+CoV is the fair test, magnitude favouring either side is partly by construction.
+This is a **heuristic**, not a learned policy, and it leans on privileged
+simulator state (the recorded gripper xyz) — a learned gaze from pixels is the
+later step.
+
+### Timing (Part 3)
+
+~**314 ms/frame** (~3.2 fps, RTX 2060 Max-Q) — essentially identical to Step 4's
+3x3 (~311 ms), since both run 9 glimpses. Content-aware adds only a negligible
+CPU projection per frame. Edge cases handled explicitly: state projection has **no
+cross-frame dependency** (so no motion-diff first-frame problem), and an
+off-frame gripper is **clamped** to the frame edge.
+
+### Run it
+
+```powershell
+python glimpse_salience.py                        # inspect the heuristic alone (prints gripper projections)
+python content_aware_canvit.py                    # Part 2 (3-way compare + viz) + Part 3 (episode verdict)
+python content_aware_canvit.py --frame-index 12   # an off-centre frame where the win is visible
+python content_aware_canvit.py --coverage 4 --focus-scale 0.18 --total 9
+```
+
+| Path | Purpose |
+|---|---|
+| `glimpse_salience.py` | **(step 4b)** Standalone salience heuristic: MuJoCo-camera gripper projection → candidate glimpse centers (no CanViT) |
+| `content_aware_canvit.py` | **(step 4b)** Gripper-biased placement; three-way compare (single/fixed/content-aware) with global + gripper-region metrics; full-episode verdict |
+| `outputs/canvit/contentaware_*.png` | **(step 4b)** Three-way comparison figures (crops, canvas, gripper-region zoom) |
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -131,10 +532,16 @@ from the default side camera view.
 
 ## Roadmap
 
-1. ✅ **State-based PPO baseline** (this step)
-2. Camera rendering → RGB frames per step (`render_mode="rgb_array"` already proven)
-3. Frozen CanViT backbone on single frames (HuggingFace, PyTorch)
-4. Glimpse extractor → canvas latents replace state obs
+1. ✅ **State-based PPO baseline** (step 1)
+2. ✅ **Camera rendering + trajectory recorder** (step 2) → V-JEPA-2-AC-style
+   offline dataset for a future world-model (action-conditioned latent
+   prediction) phase
+3. ✅ **Frozen CanViT backbone on single frames** (step 3) — loaded, inspected,
+   spatial canvas sanity-checked
+4. ◧ **Multi-glimpse canvas accumulation** (step 4) — fixed-grid glimpse extractor
+   → one richer canvas latent per frame. (step 4b) content-aware, gripper-biased
+   placement recovers gripper detail the blind grid diluted. Next: temporal
+   persistence across frames, then swapping these latents in as the RL observation.
 5. PPO on CanViT latents with scripted glance pattern
 6. Full-frame CNN front-end ablation vs. CanViT latents
 7. *(Stretch)* learned gaze
