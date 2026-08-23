@@ -1,0 +1,24 @@
+# Robot-RL-CanViT -- pinned requirements (verified working together on
+# Windows 11 / Python 3.14 / RTX 2060, August 2026).
+#
+# INSTALL ORDER MATTERS for the CUDA torch build -- see README.md.
+#   1) .venv\Scripts\pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
+#   2) .venv\Scripts\pip install -r requirements.txt
+# (The plain `torch==2.13.0` pin below is satisfied by the installed
+#  2.13.0+cu126 build; on a machine without NVIDIA GPU, step 1 can be
+#  skipped entirely and pip will pull the CPU wheel from PyPI.)
+#
+# All other packages come from PyPI:
+#   .venv\Scripts\pip install -r requirements.txt
+
+torch==2.13.0            # install CUDA build first via the cu126 index (see above)
+
+numpy==2.5.2             # resolved alongside mujoco 3.12 / SB3 2.9; do not mix with numpy<2 stacks
+gymnasium==1.3.0         # Farama API v1.x line; SB3 >= 2.6 targets this API
+gymnasium-robotics==1.4.2  # current Fetch envs; FetchReach-v4 replaces deprecated -v3 (reward-sign change)
+mujoco==3.12.0           # official Windows wheels incl. bundled GLFW; no compiler needed
+
+stable-baselines3==2.9.0 # PPO implementation; supports Gymnasium 1.x Dict obs spaces
+tensorboard==2.21.0      # training-curve dashboards (logs/ dir)
+imageio==2.37.4          # frame writing for eval videos
+imageio-ffmpeg==0.6.0    # bundles a static ffmpeg.exe -> mp4 works on Windows with no system ffmpeg

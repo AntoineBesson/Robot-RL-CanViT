@@ -1,0 +1,12 @@
+# venv
+.venv/
+
+# training artifacts
+logs/
+checkpoints/
+outputs/
+*.pkl
+
+# python
+__pycache__/
+*.pyc
