@@ -15,10 +15,13 @@ Why this over the alternatives (all considered):
     first-frame edge case). State projection has no cross-frame dependency.
   - Edge/colour saliency over-weights the big white block (strong edges/contrast)
     — the exact failure we are trying to fix.
-  - The rendered red marker sits at target0's DEFAULT position, not the episode's
-    real goal (the recorder never runs the goal-repositioning render callback), so
-    it is not a reliable goal cue. The gripper, by contrast, matches its site
-    exactly and projects onto the end-effector to within a few px when in-frame.
+  - The rendered red goal marker is the wrong cue anyway: we want detail on the
+    GRIPPER (small, structurally complex), not the goal. (Historical note: this
+    heuristic was built when the recorder also failed to render the marker at the
+    real goal at all -- a bug since fixed in Step 2, see the README goal-marker
+    sync correction. It never affected this module, which uses the gripper.) The
+    gripper matches its site exactly and projects onto the end-effector to within
+    a few px when in-frame.
 
 The projection frame is extracted live from MuJoCo (the exact GL camera the
 recorder used), so it stays correct if fetch_camera's CameraConfig is retuned —

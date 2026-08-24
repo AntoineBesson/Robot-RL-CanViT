@@ -1,0 +1,60 @@
+{
+  "format_version": 1,
+  "env_id": "FetchReach-v4",
+  "fps": 4.0,
+  "control_dt": 0.04,
+  "width": 224,
+  "height": 224,
+  "camera": {
+    "name": "fixed_threequarter",
+    "lookat": [
+      1.38,
+      0.78,
+      0.58
+    ],
+    "distance": 1.35,
+    "azimuth": -115.0,
+    "elevation": -25.0,
+    "width": 224,
+    "height": 224
+  },
+  "seed_base": 0,
+  "max_steps": 100,
+  "episodes": [
+    {
+      "file": "ep0000.npz",
+      "episode": 0,
+      "seed": 0,
+      "num_frames": 16,
+      "num_control_steps": 100
+    },
+    {
+      "file": "ep0001.npz",
+      "episode": 1,
+      "seed": 1,
+      "num_frames": 16,
+      "num_control_steps": 100
+    },
+    {
+      "file": "ep0002.npz",
+      "episode": 2,
+      "seed": 2,
+      "num_frames": 16,
+      "num_control_steps": 100
+    },
+    {
+      "file": "ep0003.npz",
+      "episode": 3,
+      "seed": 3,
+      "num_frames": 16,
+      "num_control_steps": 100
+    },
+    {
+      "file": "ep0004.npz",
+      "episode": 4,
+      "seed": 4,
+      "num_frames": 16,
+      "num_control_steps": 100
+    }
+  ]
+}

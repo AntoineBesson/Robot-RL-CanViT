@@ -86,11 +86,52 @@ class FixedCameraRenderer:
         self.camera.distance = float(self.config.distance)
         self.camera.azimuth = float(self.config.azimuth)
         self.camera.elevation = float(self.config.elevation)
+        # Resolve the goal-marker site ("target0" in Fetch models) so render()
+        # can verify it and callers can read where the marker is actually drawn.
+        # -1 (not found) for non-Fetch envs -> marker sync/readback is skipped.
+        self._goal_site_id = mujoco.mj_name2id(
+            unwrapped.model, mujoco.mjtObj.mjOBJ_SITE, "target0")
 
-    def render(self) -> np.ndarray:
-        """Return (H, W, 3) uint8 RGB of the CURRENT sim state."""
-        self.renderer.update_scene(self._env.unwrapped.data, camera=self.camera)
+    def render(self, env=None) -> np.ndarray:
+        """Return (H, W, 3) uint8 RGB of the CURRENT sim state.
+
+        Applies the env's own pre-render visualization callback FIRST. In
+        gymnasium-robotics the goal marker (site "target0") is moved to the
+        episode's sampled goal only inside `_render_callback`, which the base
+        env calls solely from its own `render()` (render_mode="human"). This
+        offscreen path bypasses that machinery, so without invoking the callback
+        the marker stays frozen at its default XML position instead of the real
+        goal. Calling it here (not reimplementing the site math) keeps the
+        rendered marker faithful. See README Step 2 goal-marker-sync fix.
+
+        `env` overrides which env's MjData is drawn (defaults to the env this
+        renderer was built on). Because the marker's drawn position lives in
+        `data.site_xpos` (not the model), ONE renderer can faithfully draw ANY
+        env sharing this model's structure -- letting several envs share a single
+        GL context and sidestep Windows' multi-context "make current" failures.
+        """
+        target = env if env is not None else self._env
+        self._sync_env_visuals(target)
+        self.renderer.update_scene(target.unwrapped.data, camera=self.camera)
         return self.renderer.render()
+
+    def _sync_env_visuals(self, env=None) -> None:
+        """Run the env's `_render_callback` (goal-marker repositioning + a
+        MuJoCo `mj_forward`) if present, so derived state matches what we draw."""
+        target = env if env is not None else self._env
+        callback = getattr(target.unwrapped, "_render_callback", None)
+        if callable(callback):
+            callback()
+
+    def goal_marker_pos(self, env=None) -> np.ndarray | None:
+        """World-frame xyz of the rendered goal marker (site "target0"), i.e.
+        exactly where the red dot is drawn, or None if this env has no such
+        marker. Reflects the last `render()`/`_sync_env_visuals()`; read it
+        right after `render()` to compare against the episode's true goal."""
+        if self._goal_site_id < 0:
+            return None
+        target = env if env is not None else self._env
+        return target.unwrapped.data.site_xpos[self._goal_site_id].copy()
 
     def close(self) -> None:
         if self.renderer is not None:

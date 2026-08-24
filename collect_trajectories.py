@@ -51,6 +51,11 @@ import numpy as np
 
 from fetch_camera import DEFAULT_CAMERA_CONFIG, FixedCameraRenderer, control_timestep, make_recording_env
 
+# Max allowed distance (m) between the rendered goal marker and the episode's
+# true sampled goal. The sync is exact in practice (~0); this generous bound
+# still trips loudly on the ~0.5 m default-position freeze the fix removed.
+GOAL_MARKER_ATOL = 1e-3
+
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__,
@@ -92,10 +97,30 @@ def collect_episode(env, renderer, *, fps: float, max_steps: int, ep_seed: int) 
         if t_now >= next_sample_t - 1e-9:
             # Kept timestep: capture PRE-step observation + sample the held
             # action (see module docstring for the ZOH rationale).
-            frames.append(renderer.render())
+            frame = renderer.render()
+            desired_goal = obs["desired_goal"].astype(np.float32)
+            # Sanity check: the RENDERED red marker must sit at this episode's
+            # real sampled goal. render() syncs the marker via the env's
+            # _render_callback; here we confirm it matches the proprioceptive
+            # goal we're about to store. Fails loudly so the goal-marker-sync
+            # bug (README Step 2) cannot silently return. Skipped only if the
+            # env exposes no "target0" marker.
+            marker_pos = renderer.goal_marker_pos()
+            if marker_pos is not None:
+                delta = float(np.linalg.norm(marker_pos - desired_goal))
+                if delta > GOAL_MARKER_ATOL:
+                    raise AssertionError(
+                        f"rendered goal marker {marker_pos} does not match "
+                        f"desired_goal {desired_goal} (dist={delta:.4f} m > "
+                        f"{GOAL_MARKER_ATOL} m) at ep_seed={ep_seed} step={step}. "
+                        "The recorded frames would show the goal at the wrong "
+                        "place -- the goal-marker-sync bug has regressed "
+                        "(see README Step 2 and fetch_camera.FixedCameraRenderer)."
+                    )
+            frames.append(frame)
             states.append(obs["observation"].astype(np.float32))
             achieved.append(obs["achieved_goal"].astype(np.float32))
-            desired.append(obs["desired_goal"].astype(np.float32))
+            desired.append(desired_goal)
             stamps.append(t_now)
             action = env.action_space.sample().astype(np.float32)
             actions.append(action)
